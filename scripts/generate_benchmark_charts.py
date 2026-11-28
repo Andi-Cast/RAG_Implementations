@@ -150,8 +150,18 @@ def main() -> None:
             "Claude Haiku 4.5": [0.980, 0.906, 0.599],
             "gpt-oss-120b": [0.919, 0.940, 0.639],
         },
-        title="Generation-model comparison, person-scoped (50-query sample)",
+        title="Generation-model comparison, naive dense retrieval (50-query sample)",
         output_filename="generation_comparison.png",
+    )
+
+    grouped_bar_chart(
+        metrics=["Faithfulness", "Answer Relevance", "Answer Correctness"],
+        series={
+            "Claude Haiku 4.5": [0.9415, 0.906, 0.819],
+            "gpt-oss-120b": [0.9214, 0.942, 0.791],
+        },
+        title="Generation-model comparison, cross-encoder rerank (50-query sample)",
+        output_filename="generation_comparison_rerank.png",
     )
 
     print(f"Charts written to {OUTPUT_DIR}")

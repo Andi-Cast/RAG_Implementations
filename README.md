@@ -154,20 +154,31 @@ Naive dense retrieval, same 250-query gold set, person-scoped, scored per role:
 
 ### Generation-model comparison, person-scoped
 
-Two Bedrock models (`generate_answer()`, Converse API) scored against a random, seeded 50-query sample of the 250-query gold set (`scripts/run_generation_benchmark.py`), person-scoped the same way as the retrieval ladder above, via hand-rolled LLM-as-judge metrics (`src/rag/eval/generation_metrics.py`) — no RAGAS/DeepEval dependency, same "implement from the concept" approach as the retrieval metrics. Retrieval context for this run came from `naive_dense_retrieve` (the baseline rung); Claude Haiku 4.5 acted as judge for both models, with judge calls pinned to `temperature=0.0` for reproducible scores.
+Two Bedrock models (`generate_answer()`, Converse API) scored against the same random, seeded 50-query sample of the 250-query gold set (`scripts/run_generation_benchmark.py`), person-scoped the same way as the retrieval ladder above, via hand-rolled LLM-as-judge metrics (`src/rag/eval/generation_metrics.py`) — no RAGAS/DeepEval dependency, same "implement from the concept" approach as the retrieval metrics. Claude Haiku 4.5 acted as judge for both models, with judge calls pinned to `temperature=0.0` for reproducible scores. Run twice — once with `naive_dense_retrieve` (the baseline rung), once with `cross_encoder_rerank` (the best rung) — specifically to test whether the retrieval ladder's own recall gains actually translate into better generated answers.
+
+**Naive dense retrieval:**
 
 | Model | Faithfulness | Answer Relevance | Answer Correctness |
 |---|---|---|---|
 | Claude Haiku 4.5 | 0.980 | 0.906 | 0.599 |
 | gpt-oss-120b | 0.919 | 0.940 | 0.639 |
 
-![Generation-model comparison benchmark chart](docs/images/generation_comparison.png)
+![Generation-model comparison, naive dense retrieval](docs/images/generation_comparison.png)
+
+**Cross-encoder rerank:**
+
+| Model | Faithfulness | Answer Relevance | Answer Correctness |
+|---|---|---|---|
+| Claude Haiku 4.5 | 0.9415 | 0.906 | **0.819** |
+| gpt-oss-120b | 0.9214 | 0.942 | **0.791** |
+
+![Generation-model comparison, cross-encoder rerank](docs/images/generation_comparison_rerank.png)
 
 Three distinct metrics, deliberately: **faithfulness** (is the answer grounded in the context it was actually given, i.e. no hallucination) and **answer relevance** (does the answer address the question asked) are both *reference-free* — they never look at the gold set's hand-written `reference_answer`. **Answer correctness** is the one metric that does, checking whether the generated answer actually conveys the same information as the known-correct answer.
 
-That distinction is still the whole story in this table, just with better numbers now that retrieval is person-scoped: faithfulness and relevance are both strong for both models (~0.90-0.98), and answer correctness — while clearly the laggard of the three, same as before — rose from the original 14-query/unscoped pilot's ~0.50-0.59 to ~0.60-0.64 here. That improvement lines up directly with `naive_dense_retrieve`'s own person-scoped recall gain (0.430 vs. 0.102 unscoped, see the retrieval ladder above): better retrieval context gives the model more correct material to work with, and answer correctness is the metric that actually reflects it. A model can still be perfectly faithful to the *wrong* retrieved context and flatly incorrect — faithfulness/relevance alone would hide that; answer correctness is what surfaces it, which is exactly what the worked example below shows happening on one specific query even with person-scoping in place. Re-running this same generation benchmark against the better retrieval rungs (hybrid, cross-encoder rerank) instead of the naive baseline is the natural next measurement, since the retrieval ladder's own numbers suggest those rungs should close much of the remaining gap.
+That distinction is the whole story, and switching retrieval rungs proves it directly: faithfulness/relevance barely move between the two tables (both stay in the ~0.90-0.98 range, since the model is still faithfully answering from *whatever* context it's given either way), but **answer correctness jumps from ~0.60 to ~0.80-0.82** for both models when retrieval improves from naive dense to cross-encoder rerank. That's a direct, measured confirmation that the retrieval ladder's own recall gains (naive dense 0.430 → rerank 0.710 Recall@10, person-scoped, see above) translate into materially better final answers, not just better-looking retrieval numbers in isolation. A model can still be perfectly faithful to the *wrong* retrieved context and flatly incorrect — faithfulness/relevance alone would hide that; answer correctness is what surfaces it, which is exactly what the worked example below shows happening on one specific query even with person-scoping and the baseline retrieval rung in place.
 
-One limitation worth naming directly: Haiku judges both models' answers, including its own — a single fixed judge keeps the comparison internally consistent, but a model judging its own output is a known potential source of self-favoring bias. A second, smaller one: this table is a 50-query random sample (seeded for reproducibility) of the 250-query gold set, not the full set — the account's Bedrock on-demand rate limit throttles a full 1,000-call run (250 queries × 2 models × 1 generate + 3 judge calls) badly enough that even paced, serialized calls would take hours; 50 queries (200 calls per model) was the practical tradeoff that still finishes in well under two hours. A third, now fixed: judge calls are pinned to `temperature=0.0` (`converse_paced()` in `bedrock_client.py`) specifically so a score for the same (context, answer) pair doesn't wobble between reruns of the same eval — `generate_answer`'s own calls are deliberately left at Bedrock's default temperature, since some variation in the model's actual answer is realistic and not something to suppress.
+One limitation worth naming directly: Haiku judges both models' answers, including its own — a single fixed judge keeps the comparison internally consistent, but a model judging its own output is a known potential source of self-favoring bias. A second, smaller one: these tables are each a 50-query random sample (seeded for reproducibility) of the 250-query gold set, not the full set — the account's Bedrock on-demand rate limit throttles a full 1,000-call run (250 queries × 2 models × 1 generate + 3 judge calls) badly enough that even paced, serialized calls would take hours; 50 queries (200 calls per model) was the practical tradeoff that still finishes in well under an hour. A third, now fixed: judge calls are pinned to `temperature=0.0` (`converse_paced()` in `bedrock_client.py`) specifically so a score for the same (context, answer) pair doesn't wobble between reruns of the same eval — `generate_answer`'s own calls are deliberately left at Bedrock's default temperature, since some variation in the model's actual answer is realistic and not something to suppress.
 
 ### Worked example: when good-looking metrics hide a real failure
 
@@ -199,7 +210,7 @@ Retrieval failed here even with the right person in scope: dense embeddings are 
 
 - AWS Bedrock integration: Guardrails benchmarked against the hand-rolled security layer, and a Bedrock Knowledge Base as one managed-RAG baseline row
 - FastAPI serving with role derived from authenticated identity, never from client input
-- Re-run the generation-model comparison against the better retrieval rungs (hybrid, cross-encoder rerank) instead of just the naive baseline, and against the full 250-query gold set if/when Bedrock rate limits allow it
+- Re-run the generation-model comparison against the hybrid rung too (naive dense and cross-encoder rerank are both done), and against the full 250-query gold set if/when Bedrock rate limits allow it
 - Re-run the generation benchmark with `compress=True` to measure contextual compression's actual payoff (shorter context, cost/latency), now that it's wired in
 
 ## Deliberately not used (and why this matters for evaluating the project)
