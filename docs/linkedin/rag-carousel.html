@@ -265,7 +265,7 @@ code, .mono, .codeblock, .filter, .top { font-family: var(--mono); font-variant-
     <h2>A nurse, a biller and a behavioral-health specialist can each see different parts of the same patient chart.</h2>
     <p class="lede">HIPAA's "minimum necessary" rule makes that a legal requirement. Most RAG demos skip it. I built the project around it.</p>
     <div class="pillars">
-      <div class="pillar"><b>Retrieval</b><span>Four retrieval techniques, from basic vector search up to reranking, each measured against the same hand-checked question set.</span></div>
+      <div class="pillar"><b>Retrieval</b><span>Four retrieval techniques, from basic vector search to reranking and compression. The first three are benchmarked on the same 250-question test set.</span></div>
       <div class="pillar"><b>Security</b><span>Access control inside the SQL query, PII redaction and prompt-injection defense.</span></div>
       <div class="pillar"><b>Evaluation</b><span>Retrieval, generation and security metrics, all implemented from scratch.</span></div>
     </div>
@@ -370,7 +370,7 @@ code, .mono, .codeblock, .filter, .top { font-family: var(--mono); font-variant-
 <b>WHERE</b> clearance_tier = ANY(%s)   <span style="color:var(--steel)">-- role</span>
   <b>AND</b> person_id = %s             <span style="color:var(--steel)">-- patient</span>
 <b>ORDER BY</b> embedding &lt;=&gt; query <b>LIMIT</b> k;</div>
-    <p class="lede" style="font-size:0.7em">Fail-closed by design: an unknown section gets the most restrictive tier, and the security parameters have no defaults. A property-based fuzz test checks that no restricted chunk ever leaks, and it runs in CI. PII redaction and prompt-injection checks run on top.</p>
+    <p class="lede" style="font-size:0.7em">Fail-closed by design: an unknown section gets the most restrictive tier, and the security parameters have no defaults. A property-based fuzz test checks random role and patient combinations for leaks on every CI run. PII redaction and prompt-injection checks run on top.</p>
     <div class="kpi"><span class="pair">0.654<i>→</i>0.496</span><p>Recall@10 for the <code>internal</code> role. The drop is intended: queries about restricted content can't be answered by a role that isn't allowed to see it.</p></div>
   </div>
   <div class="swipe">Swipe</div>
@@ -381,7 +381,7 @@ code, .mono, .codeblock, .filter, .top { font-family: var(--mono); font-variant-
   <div class="top"><span class="tag">How answers are graded</span><span>07 / 09</span></div>
   <div class="content">
     <h2>Three questions a judge model asks about every answer</h2>
-    <p class="lede">An LLM judge (Claude Haiku 4.5, temperature 0 so scores repeat exactly) reads each answer and gives it a score from 0 to 1.</p>
+    <p class="lede">An LLM judge (Claude Haiku 4.5, temperature 0 so scores stay consistent between runs) reads each answer and gives it a score from 0 to 1.</p>
     <div class="defs">
       <div class="def"><div class="def-h"><b>Faithfulness</b><span>answer vs. retrieved context</span></div><p>Is every claim backed by the text the model was given?</p><p class="catches">Catches made-up facts (hallucinations).</p></div>
       <div class="def"><div class="def-h"><b>Answer relevance</b><span>answer vs. question</span></div><p>Does the answer actually respond to what was asked?</p><p class="catches">Catches dodging or off-topic answers. It doesn't check if the facts are right.</p></div>
@@ -429,7 +429,7 @@ code, .mono, .codeblock, .filter, .top { font-family: var(--mono); font-variant-
     <h2>Models and tools</h2>
     <div class="stackgrid">
       <div class="cell"><span>LLMs</span><b>Claude Haiku 4.5 · gpt-oss-120b</b><small>AWS Bedrock Converse API</small></div>
-      <div class="cell"><span>Vector store</span><b>Postgres + pgvector</b><small>filters run inside the ANN query</small></div>
+      <div class="cell"><span>Vector store</span><b>Postgres + pgvector</b><small>filters run inside the vector query</small></div>
       <div class="cell"><span>Embeddings</span><b>BAAI/bge-small-en-v1.5</b><small>sentence-transformers</small></div>
       <div class="cell"><span>Reranker</span><b>ms-marco-MiniLM-L-6-v2</b><small>cross-encoder</small></div>
       <div class="cell"><span>Observability</span><b>Langfuse</b><small>traces, token usage, cost</small></div>
