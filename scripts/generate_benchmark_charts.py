@@ -105,9 +105,9 @@ def main() -> None:
     grouped_bar_chart(
         metrics=["Recall@10", "MRR", "nDCG@10"],
         series={
-            "Naive dense": [0.430, 0.260, 0.300],
-            "Hybrid": [0.586, 0.432, 0.468],
-            "+ Cross-encoder rerank": [0.710, 0.588, 0.617],
+            "Naive dense": [0.654, 0.491, 0.530],
+            "Hybrid": [0.806, 0.668, 0.700],
+            "+ Cross-encoder rerank": [0.942, 0.836, 0.861],
         },
         title="Retrieval ladder, person-scoped (250-query gold set)",
         output_filename="person_scoped_ladder.png",
@@ -117,7 +117,7 @@ def main() -> None:
         metrics=["Recall@10", "MRR", "nDCG@10"],
         series={
             "Naive dense": [0.102, 0.068, 0.076],
-            "Hybrid": [0.330, 0.177, 0.213],
+            "Hybrid": [0.330, 0.182, 0.217],
             "+ Cross-encoder rerank": [0.306, 0.193, 0.219],
         },
         title="Retrieval ladder, unscoped (250-query gold set)",
@@ -127,8 +127,8 @@ def main() -> None:
     grouped_bar_chart(
         metrics=["Recall@10", "MRR", "nDCG@10"],
         series={
-            "restricted (sees everything)": [0.438, 0.262, 0.303],
-            "internal (RBAC-filtered)": [0.272, 0.147, 0.176],
+            "restricted (sees everything)": [0.654, 0.491, 0.530],
+            "internal (RBAC-filtered)": [0.496, 0.378, 0.406],
         },
         title="RBAC pre-filter results, person-scoped (250-query gold set)",
         output_filename="rbac_results.png",
@@ -157,8 +157,8 @@ def main() -> None:
     grouped_bar_chart(
         metrics=["Faithfulness", "Answer Relevance", "Answer Correctness"],
         series={
-            "Claude Haiku 4.5": [0.9415, 0.906, 0.819],
-            "gpt-oss-120b": [0.9214, 0.942, 0.791],
+            "Claude Haiku 4.5": [0.942, 0.906, 0.819],
+            "gpt-oss-120b": [0.921, 0.942, 0.791],
         },
         title="Generation-model comparison, cross-encoder rerank (50-query sample)",
         output_filename="generation_comparison_rerank.png",

@@ -6,7 +6,8 @@ from typing import Callable
 from langfuse import propagate_attributes
 
 from rag.eval.generation_metrics import answer_correctness, answer_relevance, faithfulness
-from rag.eval.retrieval_metrics import ndcg_at_k, reciprocal_rank, recall_at_k
+from rag.db.client import get_connection
+from rag.eval.retrieval_metrics import collapse_identical_twins, ndcg_at_k, reciprocal_rank, recall_at_k
 from rag.observability.tracing import get_langfuse, mask_text
 from rag.retrieval.compression import compress_chunks
 from rag.retrieval.rerank import get_chunk_texts
@@ -32,11 +33,36 @@ def _derive_person_id(chunk_id: str) -> str:
     return match.group(1)
 
 
+def find_identical_twins(gold_chunk_ids: list[str]) -> dict[str, str]:
+    conn = get_connection()
+    rows = conn.execute(
+        """
+        SELECT twin.chunk_id, gold.chunk_id
+        FROM chunks gold
+        JOIN chunks twin
+          ON twin.person_id = gold.person_id
+         AND twin.text = gold.text
+         AND twin.chunk_id <> gold.chunk_id
+        WHERE gold.chunk_id = ANY(%s)
+          AND NOT twin.chunk_id = ANY(%s)
+        ORDER BY gold.chunk_id
+        """,
+        (gold_chunk_ids, gold_chunk_ids),
+    ).fetchall()
+    conn.close()
+
+    twin_to_gold: dict[str, str] = {}
+    for twin_id, gold_id in rows:
+        twin_to_gold.setdefault(twin_id, gold_id)
+    return twin_to_gold
+
+
 def run_retrieval_eval(
     gold_set: list[dict],
     retrieve_fn: Callable[[str], list[str]],
     user_clearance: str,
     scope_to_person: bool = False,
+    count_identical_twins: bool = True,
     k: int = 10,
 ) -> dict[str, float]:
     recall_scores = []
@@ -60,6 +86,9 @@ def run_retrieval_eval(
             else:
                 person_id = None
             retrieved = retrieve_fn(entry["query"], user_clearance=user_clearance, person_id=person_id, k=k)
+            if count_identical_twins:
+                twin_to_gold = find_identical_twins(entry["relevant_chunk_ids"])
+                retrieved = collapse_identical_twins(retrieved, twin_to_gold)
 
             relevance = {chunk_id: 1.0 for chunk_id in relevant}
 

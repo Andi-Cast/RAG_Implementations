@@ -25,7 +25,7 @@ def naive_dense_retrieve(
     if person_id is not None:
         sql += " AND person_id = %s"
         params.append(person_id)
-    sql += " ORDER BY embedding <=> %s LIMIT %s"
+    sql += " ORDER BY embedding <=> %s, chunk_id LIMIT %s"
     params += [query_embedding, k]
 
     conn = get_connection()

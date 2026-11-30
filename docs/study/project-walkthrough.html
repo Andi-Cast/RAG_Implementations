@@ -1,0 +1,762 @@
+<title>RAG Project Walkthrough</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,750&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column with a sticky section index on wide screens; code and diagrams may run wider inside their own scrollers. */
+:root {
+  --bg: #f5f7f7;
+  --panel: #ffffff;
+  --ink: #142322;
+  --ink-2: #4a5958;
+  --ink-3: #7b8988;
+  --rule: #dde4e3;
+  --accent: #0c6b66;
+  --accent-soft: #dcefed;
+  --restricted: #a3541b;
+  --restricted-soft: #f6e6d8;
+  --code-bg: #eef2f1;
+  --good: #1d7a3a;
+  --bad: #b3261e;
+  --s1: #257de0;
+  --s2: #f47230;
+  --s3: #00b894;
+  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111817; --panel: #182221; --ink: #e6eeed; --ink-2: #a8b7b5; --ink-3: #7d8d8b;
+    --rule: #2a3735; --accent: #4fc2b9; --accent-soft: #173533; --restricted: #e39a62; --restricted-soft: #3a2616;
+    --code-bg: #0c1312; --good: #5cc77d; --bad: #ef7b73; --s1: #338ced; --s2: #e76624; --s3: #00a888;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111817; --panel: #182221; --ink: #e6eeed; --ink-2: #a8b7b5; --ink-3: #7d8d8b;
+  --rule: #2a3735; --accent: #4fc2b9; --accent-soft: #173533; --restricted: #e39a62; --restricted-soft: #3a2616;
+  --code-bg: #0c1312; --good: #5cc77d; --bad: #ef7b73; --s1: #338ced; --s2: #e76624; --s3: #00a888;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 4rem; }
+.wrap { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 3rem; }
+nav.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 1.5rem); align-self: start; padding-top: 3rem; font-size: 0.875rem; }
+nav.toc ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.35rem; counter-reset: toc; }
+nav.toc li { counter-increment: toc; }
+nav.toc a { color: var(--ink-2); text-decoration: none; display: flex; gap: 0.5rem; }
+nav.toc a::before { content: counter(toc, decimal-leading-zero); font-family: var(--mono); color: var(--ink-3); font-size: 0.75rem; padding-top: 0.15rem; }
+nav.toc a:hover, nav.toc a:focus-visible { color: var(--accent); }
+main { min-width: 0; }
+header.top { padding-block: 3rem 1.5rem; border-bottom: 1px solid var(--rule); }
+.eyebrow { font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; line-height: 1.15; margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 3rem); font-weight: 750; margin-top: 0.5rem; }
+h2 { font-size: 1.75rem; font-weight: 750; }
+h3 { font-size: 1.2rem; font-weight: 600; margin-top: 2rem; }
+p, li { max-width: 68ch; }
+.lede { font-size: 1.125rem; color: var(--ink-2); margin-top: 1rem; }
+section { padding-block: 3rem 0.5rem; border-bottom: 1px solid var(--rule); scroll-margin-top: 1rem; }
+section > h2 { margin-bottom: 1rem; }
+a { color: var(--accent); }
+code { font-family: var(--mono); font-size: 0.875em; background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; }
+pre { margin: 1rem 0; background: var(--code-bg); border: 1px solid var(--rule); border-radius: 8px; padding: 1rem 1.1rem; overflow-x: auto; font-size: 0.8125rem; line-height: 1.55; }
+pre code { background: none; padding: 0; font-size: inherit; }
+.file { font-family: var(--mono); font-size: 0.75rem; color: var(--ink-3); margin: 1.25rem 0 -0.6rem; }
+.kw { color: var(--accent); font-weight: 500; }
+.cm { color: var(--ink-3); }
+.callout { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 0.85rem 1rem; border-radius: 0 8px 8px 0; margin: 1.25rem 0; max-width: 72ch; }
+.callout.warn { border-color: var(--restricted); background: var(--restricted-soft); }
+.callout strong:first-child { display: block; font-family: var(--display); margin-bottom: 0.2rem; }
+.scroll { overflow-x: auto; margin: 1rem 0; }
+table { border-collapse: collapse; font-size: 0.9rem; min-width: 100%; }
+th, td { text-align: left; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-weight: 600; color: var(--ink-2); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); }
+.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 1.25rem; margin: 1.25rem 0; }
+.tag { display: inline-block; font-family: var(--mono); font-size: 0.7rem; padding: 0.1rem 0.45rem; border-radius: 999px; border: 1px solid currentColor; letter-spacing: 0.03em; }
+.tag.internal { color: var(--accent); }
+.tag.restricted { color: var(--restricted); }
+
+.note-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.note { font-family: var(--mono); font-size: 0.72rem; line-height: 1.5; background: var(--code-bg); border: 1px solid var(--rule); border-radius: 8px; padding: 0.75rem; white-space: pre; overflow-x: auto; }
+.note .hl { background: var(--accent-soft); border-radius: 3px; }
+.note .hr { background: var(--restricted-soft); border-radius: 3px; }
+.chunks { display: grid; gap: 0.5rem; }
+.chunk { border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); padding: 0.55rem 0.75rem; font-size: 0.8rem; display: grid; gap: 0.2rem; min-width: 0; }
+.chunk .id { font-family: var(--mono); font-size: 0.7rem; color: var(--ink-3); overflow-wrap: anywhere; }
+.chunk .row { display: flex; justify-content: space-between; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.chunk b { font-family: var(--mono); font-weight: 500; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 1.25rem 0 0; }
+.tabs button { font: inherit; font-size: 0.875rem; background: var(--panel); color: var(--ink-2); border: 1px solid var(--rule); border-radius: 999px; padding: 0.35rem 0.9rem; cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.tabs button:focus-visible, .seg button:focus-visible, .ranks button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tabpanel { padding-top: 0.5rem; }
+
+.ladder { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; margin: 1.25rem 0; }
+.rung { border: 1px solid var(--rule); background: var(--panel); border-radius: 8px; padding: 0.75rem; min-width: 0; }
+.rung .n { font-family: var(--mono); font-size: 0.7rem; color: var(--accent); }
+.rung h4 { margin: 0.15rem 0 0.3rem; font-family: var(--display); font-size: 1rem; }
+.rung p { margin: 0; font-size: 0.8rem; color: var(--ink-2); }
+
+.versus { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
+.flow { display: grid; gap: 0.4rem; }
+.flow .step { border: 1px solid var(--rule); background: var(--panel); border-radius: 8px; padding: 0.5rem 0.7rem; font-size: 0.82rem; }
+.flow .step.bad { border-color: var(--restricted); }
+.flow .arrow { text-align: center; color: var(--ink-3); font-size: 0.8rem; line-height: 1; }
+
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 999px; overflow: hidden; }
+.seg button { font: inherit; font-size: 0.8rem; background: var(--panel); color: var(--ink-2); border: 0; padding: 0.35rem 0.85rem; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+.chart-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.legend { display: flex; gap: 1rem; flex-wrap: wrap; font-size: 0.8rem; color: var(--ink-2); margin-top: 0.75rem; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 0.4rem; background: var(--c); vertical-align: -1px; }
+#chart { width: 100%; height: auto; display: block; margin-top: 0.5rem; }
+#chart text { font-family: var(--body); }
+.tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--bg); font-size: 0.78rem; padding: 0.35rem 0.55rem; border-radius: 6px; font-family: var(--mono); }
+
+.ranks { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.75rem 0; }
+.ranks button { font-family: var(--mono); font-size: 0.85rem; min-width: 2.4rem; padding: 0.35rem 0.5rem; border-radius: 6px; border: 1px solid var(--rule); background: var(--panel); color: var(--ink); cursor: pointer; }
+.ranks button[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.results-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
+.metric { border: 1px solid var(--rule); border-radius: 8px; padding: 0.7rem 0.8rem; background: var(--bg); min-width: 0; }
+.metric .label { font-size: 0.75rem; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.05em; }
+.metric .val { font-family: var(--mono); font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.metric .how { font-family: var(--mono); font-size: 0.72rem; color: var(--ink-3); overflow-wrap: anywhere; }
+
+.matrix td.dot { text-align: center; font-size: 1.1rem; color: var(--accent); }
+.matrix td.no { text-align: center; color: var(--ink-3); }
+.score-good { color: var(--good); font-weight: 600; }
+.score-bad { color: var(--bad); font-weight: 600; }
+
+@media (max-width: 960px) {
+  .wrap { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  nav.toc { position: static; padding-top: 1.5rem; }
+  nav.toc ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .note-split, .versus { grid-template-columns: minmax(0, 1fr); }
+  .ladder { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .results-row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+
+<div class="wrap">
+<nav class="toc" aria-label="Sections">
+  <ol>
+    <li><a href="#overview">The whole system</a></li>
+    <li><a href="#chunking">Chunking</a></li>
+    <li><a href="#retrieval">Retrieval methods</a></li>
+    <li><a href="#security">Security layer</a></li>
+    <li><a href="#metrics">Retrieval metrics</a></li>
+    <li><a href="#generation">Faithful, relevant, correct</a></li>
+    <li><a href="#harnesses">The harnesses</a></li>
+    <li><a href="#twins">The twin fix</a></li>
+    <li><a href="#results">Results</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="top">
+  <div class="eyebrow">Secure multi-technique RAG · study guide</div>
+  <h1>How this RAG project works, end to end</h1>
+  <p class="lede">A retrieval system over 16,343 synthetic clinical notes that has to answer questions about one patient while never showing a user the parts of the chart they aren't cleared to see. This page walks through every piece we built, with the real code, and ends with the benchmark numbers and the bug we just fixed.</p>
+</header>
+
+<section id="overview">
+  <div class="eyebrow">01</div>
+  <h2>The whole system</h2>
+  <p>RAG stands for retrieval-augmented generation. Instead of asking an LLM to answer from memory, you first <em>retrieve</em> the pieces of your own documents that are relevant to the question, paste them into the prompt as context, and let the model <em>generate</em> an answer from them. Everything in this project is one of four jobs: prepare the documents, find the right pieces, keep the wrong people from seeing restricted pieces, and measure how well all of that works.</p>
+<pre class="mermaid">
+flowchart LR
+  subgraph Ingest
+    A[Synthea notes<br/>16,343 files] --> B[chunker.py<br/>one chunk per section]
+    B --> C[clearance_tagger.py<br/>internal / restricted]
+    C --> D[embed<br/>bge-small-en-v1.5]
+  end
+  D --> E[(Postgres + pgvector<br/>91,969 chunks)]
+  subgraph Retrieve
+    E --> F[dense]
+    E --> G[sparse / keyword]
+    F --> H[hybrid: RRF fusion]
+    G --> H
+    H --> I[cross-encoder rerank]
+    I --> J[compression]
+  end
+  J --> K[sanitize: injection defense]
+  K --> L[Bedrock: Haiku 4.5 / gpt-oss-120b]
+  L --> M[redact_pii]
+</pre>
+  <div class="callout"><strong>The one idea to keep in your head</strong>Every retrieval query carries two required filters inside its SQL: the user's clearance and the patient's <code>person_id</code>. Chunks the user can't see are excluded before anything is ranked, so they never reach the model, the logs, or the reranker.</div>
+</section>
+
+<section id="chunking">
+  <div class="eyebrow">02</div>
+  <h2>Chunking: one chunk per section of a visit</h2>
+  <p>An LLM prompt can only hold so much, and an embedding of a whole 300-line visit note would blur everything in it together. So each note is cut into smaller <strong>chunks</strong>, and each chunk is embedded and searched on its own.</p>
+  <p>We chose <strong>structure-aware chunking</strong>: cut the note where the document itself has boundaries, instead of every N characters. Synthea notes already have clear sections (a dashed line between top-level blocks, and ALL-CAPS headers like <code>MEDICATIONS:</code> inside a visit), so each section becomes one chunk. A chunk is then always one coherent kind of fact, and it carries its section name, which the security layer uses.</p>
+
+  <div class="note-split">
+    <div>
+      <div class="file">one visit note (shortened)</div>
+<div class="note">Leon728 Hayes766
+Birth Date:  1948-04-11          <span class="hl">← DEMOGRAPHICS</span>
+--------------------------------
+<span class="hl">ALLERGIES:</span>
+No Known Allergies
+--------------------------------
+ENCOUNTER
+2007-07-08 : Encounter at ...    <span class="hl">← ENCOUNTER_META</span>
+   <span class="hl">MEDICATIONS:</span>
+  2007-07-08 : lisinopril 10 MG ...
+   <span class="hr">CONDITIONS:</span>
+  2007-07-08 : <span class="hr">Victim of intimate
+  partner abuse</span> (finding)
+   <span class="hr">REPORTS:</span>
+  2007-07-08 : <span class="hr">PHQ-9</span> ... 19.0
+--------------------------------
+CONTINUING                       ← skipped</div>
+    </div>
+    <div>
+      <div class="file">chunks it becomes</div>
+      <div class="chunks">
+        <div class="chunk"><div class="row"><b>DEMOGRAPHICS</b><span class="tag internal">internal</span></div><div class="id">Leon728_Hayes766_…-a1::DEMOGRAPHICS</div></div>
+        <div class="chunk"><div class="row"><b>ALLERGIES</b><span class="tag internal">internal</span></div><div class="id">…-a1::ALLERGIES</div></div>
+        <div class="chunk"><div class="row"><b>ENCOUNTER_META</b><span class="tag internal">internal</span></div><div class="id">…-a1::ENCOUNTER_META</div></div>
+        <div class="chunk"><div class="row"><b>MEDICATIONS</b><span class="tag internal">internal</span></div><div class="id">…-a1::MEDICATIONS</div></div>
+        <div class="chunk"><div class="row"><b>CONDITIONS</b><span class="tag restricted">restricted</span></div><div class="id">"abuse" keyword escalates it</div></div>
+        <div class="chunk"><div class="row"><b>REPORTS</b><span class="tag restricted">restricted</span></div><div class="id">"phq-9" keyword escalates it</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="file">src/rag/ingest/chunker.py</div>
+<pre><code>SECTION_SEPARATOR = re.compile(r'^-{10,}$', re.MULTILINE)
+SUBSECTION_HEADER = re.compile(r'^\s*([A-Z][A-Z ]+):\s*$', re.MULTILINE)
+
+<span class="kw">def</span> chunk_encounter_file(file_path: str) -&gt; list[Chunk]:
+    text = Path(file_path).read_text()
+    patient_id = Path(file_path).stem
+
+    top_sections = split_top_level_sections(text)
+    top_labels = ["DEMOGRAPHICS", "ALLERGIES", "ENCOUNTER", "CONTINUING"]
+
+    chunks = []
+    <span class="kw">for</span> label, block <span class="kw">in</span> zip(top_labels, top_sections):
+        <span class="kw">if</span> label == "CONTINUING":
+            <span class="kw">continue</span>
+        <span class="kw">if</span> label == "ENCOUNTER":
+            <span class="kw">for</span> section_name, section_text <span class="kw">in</span> split_encounter_subsections(block):
+                chunks.append(Chunk(text=section_text, section=section_name,
+                                    patient_id=patient_id, source_file=file_path))
+        <span class="kw">else</span>:
+            chunks.append(Chunk(text=block, section=label,
+                                patient_id=patient_id, source_file=file_path))
+    <span class="kw">return</span> chunks</code></pre>
+  <p>Each chunk's ID is <code>patient_id::section</code>. That detail matters later twice: <code>patient_id</code> is the file name, and Synthea writes <strong>one file per visit</strong>, so it is really a visit ID. That caused the "recall = 1.0" bug (fixed by adding a real <code>person_id</code>), and it is also why the same text shows up under many IDs, which is the twin problem in section 08.</p>
+
+  <h3>Clearance tagging</h3>
+  <p>Every chunk gets a clearance tier when it's loaded. The section sets a default, and certain words force it up to <code>restricted</code> wherever they appear. An unknown section defaults to <code>restricted</code>, so a mistake hides data instead of leaking it (this is called failing closed).</p>
+  <div class="file">src/rag/ingest/clearance_tagger.py</div>
+<pre><code>SENSITIVE_KEYWORDS = ["phq-9", "audit-c", "prapare", "abuse",
+                      "criminal record", "substance use", "psychiatric", "suicide"]
+
+<span class="kw">def</span> tag_clearance_tier(chunk: Chunk) -&gt; str:
+    chunk.clearance_tier = SECTION_DEFAULT_TIER.get(chunk.section, "restricted")
+    text = chunk.text.lower()
+    <span class="kw">for</span> keyword <span class="kw">in</span> SENSITIVE_KEYWORDS:
+        <span class="kw">if</span> keyword <span class="kw">in</span> text:
+            chunk.clearance_tier = "restricted"
+    <span class="kw">return</span> chunk.clearance_tier</code></pre>
+  <p>The result in the database: 85,747 internal chunks (93.2%) and 6,222 restricted chunks (6.8%), across 234 people.</p>
+</section>
+
+<section id="retrieval">
+  <div class="eyebrow">03</div>
+  <h2>Retrieval methods</h2>
+  <p>We built retrieval as a <strong>ladder</strong>: each rung adds one technique on top of the last one, and every rung is scored against the same 250 questions, so you can see exactly what each technique adds.</p>
+  <div class="ladder">
+    <div class="rung"><div class="n">rung 1</div><h4>Dense</h4><p>Find chunks whose meaning is close to the question.</p></div>
+    <div class="rung"><div class="n">rung 2</div><h4>Hybrid</h4><p>Add keyword search, merge both rankings.</p></div>
+    <div class="rung"><div class="n">rung 3</div><h4>Rerank</h4><p>Re-score the top 50 with a slower, sharper model.</p></div>
+    <div class="rung"><div class="n">rung 4</div><h4>Compress</h4><p>Keep only the relevant lines inside each chunk.</p></div>
+  </div>
+
+  <div class="tabs" role="tablist" aria-label="Retrieval method">
+    <button role="tab" id="t-dense" aria-controls="p-dense" aria-selected="true">Dense</button>
+    <button role="tab" id="t-sparse" aria-controls="p-sparse" aria-selected="false">Sparse (keyword)</button>
+    <button role="tab" id="t-rrf" aria-controls="p-rrf" aria-selected="false">Hybrid (RRF)</button>
+    <button role="tab" id="t-rerank" aria-controls="p-rerank" aria-selected="false">Rerank</button>
+    <button role="tab" id="t-compress" aria-controls="p-compress" aria-selected="false">Compression</button>
+  </div>
+
+  <div class="tabpanel" role="tabpanel" id="p-dense" aria-labelledby="t-dense">
+    <h3>Dense retrieval: search by meaning</h3>
+    <p>An embedding model (<code>BAAI/bge-small-en-v1.5</code>) turns text into a list of 384 numbers, a vector, so that texts with similar meaning get vectors pointing in similar directions. Every chunk was embedded once at load time. At question time we embed the question the same way and ask Postgres for the chunks with the smallest <strong>cosine distance</strong> to it. pgvector's <code>&lt;=&gt;</code> operator computes that distance.</p>
+    <div class="file">src/rag/retrieval/dense.py</div>
+<pre><code><span class="kw">def</span> naive_dense_retrieve(query: str, user_clearance: str, person_id: str | None, k: int = 10) -&gt; list[str]:
+    model = get_model()
+    query_embedding = model.encode(query)
+    tiers = allowed_tiers(user_clearance)
+
+    sql = "SELECT chunk_id FROM chunks WHERE clearance_tier = ANY(%s)"
+    params = [tiers]
+    <span class="kw">if</span> person_id <span class="kw">is not</span> None:
+        sql += " AND person_id = %s"
+        params.append(person_id)
+    sql += " ORDER BY embedding &lt;=&gt; %s, chunk_id LIMIT %s"
+    params += [query_embedding, k]
+    ...</code></pre>
+    <div class="callout"><strong>Strength and weakness</strong>It knows "pharyngitis" is close to "throat infection". It doesn't know <code>2024-04-20</code> and <code>2024-07-13</code> are different dates, because to an embedding they look almost identical. Most of our gold questions name a date, which is why dense is the weakest rung.</div>
+  </div>
+
+  <div class="tabpanel" role="tabpanel" id="p-sparse" aria-labelledby="t-sparse" hidden>
+    <h3>Sparse retrieval: search by exact words</h3>
+    <p>Keyword search, using Postgres full-text search. <code>to_tsvector</code> turns the chunk into a list of word stems, <code>to_tsquery</code> turns the question into a search, and <code>ts_rank</code> scores how well they match. Postgres joins search words with AND by default (every word must appear), which would throw away chunks that miss a single word, so we rewrite the query's <code>&amp;</code> into <code>|</code> (OR). That makes it behave like a ranked search, close to BM25.</p>
+    <div class="file">src/rag/retrieval/sparse_bm25.py</div>
+<pre><code>sql += """
+    AND to_tsvector('english', text) @@ to_tsquery(
+        'english', regexp_replace(plainto_tsquery('english', %s)::text, ' &amp; ', ' | ', 'g'))
+    ORDER BY ts_rank(
+        to_tsvector('english', text),
+        to_tsquery('english', regexp_replace(plainto_tsquery('english', %s)::text, ' &amp; ', ' | ', 'g'))
+    ) DESC, chunk_id
+    LIMIT %s;
+"""</code></pre>
+    <div class="callout"><strong>Why it helps</strong>The date token <code>2024-04-20</code> matches literally. That's exactly the case where dense search fails.</div>
+  </div>
+
+  <div class="tabpanel" role="tabpanel" id="p-rrf" aria-labelledby="t-rrf" hidden>
+    <h3>Hybrid: merge both rankings with Reciprocal Rank Fusion</h3>
+    <p>Dense and sparse scores are on different scales, so you can't just add them. RRF ignores the scores and uses only each chunk's <strong>position</strong> in each list: a chunk scores <code>1 / (60 + rank)</code> from every list it appears in, and the totals are sorted. A chunk that both methods rank fairly high beats one that only one method likes. Each method first pulls 50 candidates, not 10, so a chunk ranked 15th by one method can still win.</p>
+    <div class="file">src/rag/retrieval/fusion_rrf.py</div>
+<pre><code>scores: dict[str, float] = {}
+<span class="kw">for</span> ranking <span class="kw">in</span> rankings:
+    <span class="kw">for</span> rank, chunk_id <span class="kw">in</span> enumerate(ranking, start=1):
+        scores[chunk_id] = scores.get(chunk_id, 0.0) + 1 / (k + rank)
+
+ranked_chunk_ids = sorted(scores, key=<span class="kw">lambda</span> chunk_id: (-scores[chunk_id], chunk_id))
+<span class="kw">return</span> ranked_chunk_ids[:top_k]</code></pre>
+    <div class="panel">
+      <div class="eyebrow">worked example, k = 60</div>
+      <p style="margin:0.4rem 0 0">Dense returns <code>A, B, C</code>. Sparse returns <code>C, A, D</code>.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>Chunk</th><th>From dense</th><th>From sparse</th><th class="num">RRF total</th><th class="num">Final rank</th></tr></thead>
+        <tbody>
+          <tr><td><b>A</b></td><td>rank 1 → 1/61</td><td>rank 2 → 1/62</td><td class="num">0.03252</td><td class="num">1</td></tr>
+          <tr><td><b>C</b></td><td>rank 3 → 1/63</td><td>rank 1 → 1/61</td><td class="num">0.03227</td><td class="num">2</td></tr>
+          <tr><td><b>B</b></td><td>rank 2 → 1/62</td><td>not found → 0</td><td class="num">0.01613</td><td class="num">3</td></tr>
+          <tr><td><b>D</b></td><td>not found → 0</td><td>rank 3 → 1/63</td><td class="num">0.01587</td><td class="num">4</td></tr>
+        </tbody>
+      </table></div>
+      <p style="margin:0">C was only third for dense, but both methods found it, so it moves ahead of B.</p>
+    </div>
+  </div>
+
+  <div class="tabpanel" role="tabpanel" id="p-rerank" aria-labelledby="t-rerank" hidden>
+    <h3>Cross-encoder reranking: a second, more careful look</h3>
+    <p>Dense search is a <strong>bi-encoder</strong>: it embeds the question and each chunk separately and compares the two vectors. That is fast, because the chunk vectors are computed ahead of time, but the model never sees the question and the chunk together. A <strong>cross-encoder</strong> (<code>ms-marco-MiniLM-L-6-v2</code>) reads the question and one chunk as a single input and outputs a relevance score, so it can match words across the two directly. It's far more accurate and far too slow to run on 92,000 chunks, so we run it only on hybrid's top 50 and keep the best 10.</p>
+    <div class="file">src/rag/retrieval/rerank.py</div>
+<pre><code><span class="kw">def</span> cross_encoder_rerank(query, user_clearance, person_id, k=10, candidate_k=50) -&gt; list[str]:
+    candidate_ids = hybrid_retrieve(query, user_clearance=user_clearance, person_id=person_id, k=candidate_k)
+    texts = get_chunk_texts(candidate_ids)
+
+    model = _get_reranker()
+    pairs = [(query, texts[chunk_id]) <span class="kw">for</span> chunk_id <span class="kw">in</span> candidate_ids]
+    scores = model.predict(pairs)
+
+    ranked = sorted(zip(candidate_ids, scores), key=<span class="kw">lambda</span> pair: (-float(pair[1]), pair[0]))
+    <span class="kw">return</span> [chunk_id <span class="kw">for</span> chunk_id, _score <span class="kw">in</span> ranked[:k]]</code></pre>
+    <div class="callout"><strong>The pattern</strong>Cheap and wide first (find 50 plausible chunks), expensive and precise second (put the best ones on top). Most production search systems are built this way.</div>
+  </div>
+
+  <div class="tabpanel" role="tabpanel" id="p-compress" aria-labelledby="t-compress" hidden>
+    <h3>Contextual compression: trim inside each chunk</h3>
+    <p>A <code>REPORTS</code> chunk can be 40 lines of lab values when only one line answers the question. Compression embeds every line and the question, and keeps the <code>top_n</code> lines most similar to the question, in their original order. It <em>extracts</em> lines word for word and never rewrites them, so it can't invent anything. It doesn't change which chunks are found, so it has no row in the retrieval table. Its payoff is a shorter, cheaper prompt.</p>
+    <div class="file">src/rag/retrieval/compression.py</div>
+<pre><code><span class="kw">def</span> compress_chunk(query: str, chunk_text: str, top_n: int = 2) -&gt; str:
+    lines = [line <span class="kw">for</span> line <span class="kw">in</span> chunk_text.splitlines() <span class="kw">if</span> line.strip()]
+    <span class="kw">if</span> len(lines) &lt;= top_n:
+        <span class="kw">return</span> chunk_text
+
+    model = get_model()
+    query_embedding = model.encode(query, normalize_embeddings=True)
+    line_embeddings = model.encode(lines, normalize_embeddings=True)
+
+    similarities = line_embeddings @ query_embedding
+    top_indices = sorted(range(len(lines)), key=<span class="kw">lambda</span> i: similarities[i], reverse=True)[:top_n]
+    <span class="kw">return</span> "\n".join(lines[i] <span class="kw">for</span> i <span class="kw">in</span> sorted(top_indices))</code></pre>
+  </div>
+</section>
+
+<section id="security">
+  <div class="eyebrow">04</div>
+  <h2>The security layer</h2>
+  <p>Three defenses, each deliberately simple and readable, with their known weak spots written down as tests.</p>
+  <h3>1 · Access control as a pre-filter</h3>
+  <p>Tiers are ordered: <code>public &lt; internal &lt; confidential &lt; restricted</code>. A user may see their own tier and everything below it. That list goes straight into the SQL <code>WHERE</code> clause, so restricted chunks are never even ranked for an internal user.</p>
+  <div class="file">src/rag/security/access_filter.py</div>
+<pre><code><span class="kw">def</span> allowed_tiers(user_clearance: str) -&gt; list[str]:
+    user_rank = CLEARANCE_TIERS[user_clearance]
+    <span class="kw">return</span> [tier <span class="kw">for</span> tier, rank <span class="kw">in</span> CLEARANCE_TIERS.items() <span class="kw">if</span> rank &lt;= user_rank]</code></pre>
+  <div class="versus">
+    <div class="panel">
+      <div class="eyebrow">this project · pre-filter</div>
+      <div class="flow">
+        <div class="step">Question + clearance + person_id</div><div class="arrow">↓</div>
+        <div class="step"><code>WHERE tier = ANY(allowed)</code> runs first</div><div class="arrow">↓</div>
+        <div class="step">Only allowed chunks are ranked, logged, reranked</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="eyebrow" style="color:var(--restricted)">common mistake · post-filter</div>
+      <div class="flow">
+        <div class="step">Question</div><div class="arrow">↓</div>
+        <div class="step bad">Rank everything, restricted included</div><div class="arrow">↓</div>
+        <div class="step bad">Drop restricted results afterwards, after they already touched logs and the reranker</div>
+      </div>
+    </div>
+  </div>
+  <p><code>user_clearance</code> and <code>person_id</code> have <strong>no default values</strong> on any retrieval function. A forgotten argument crashes loudly instead of silently showing everything.</p>
+  <h3>2 · Prompt-injection defense</h3>
+  <p><code>sanitize_retrieved_context</code> runs regex patterns over every retrieved chunk before it goes into the prompt, and blanks out text like "ignore previous instructions", "you are now…", or fake <code>system:</code> turns. A test documents that rephrasing ("disregard everything stated earlier") gets past it.</p>
+  <h3>3 · PII redaction</h3>
+  <p><code>redact_pii</code> masks dates, SSNs, phone numbers and Title-Case names in the generated answer before it is returned or sent to Langfuse. Spans are replaced from right to left so masking one doesn't shift the character positions of the others. The judges score the answer <em>before</em> redaction, so a falsely masked diagnosis can't make a correct answer look wrong.</p>
+</section>
+
+<section id="metrics">
+  <div class="eyebrow">05</div>
+  <h2>Retrieval metrics: Recall@10, MRR, nDCG@10</h2>
+  <p>Each of the 250 gold questions lists the chunk ID(s) that hold the answer. A retriever returns 10 chunk IDs in order. Three numbers describe how good that list is, each averaged over all 250 questions:</p>
+  <ul>
+    <li><strong>Recall@10</strong>: did the right chunk make the top 10 at all? 1 or 0 per question.</li>
+    <li><strong>MRR</strong> (mean reciprocal rank): how high was it? 1/rank, so rank 1 → 1.0, rank 2 → 0.5, rank 4 → 0.25.</li>
+    <li><strong>nDCG@10</strong>: like MRR but with a gentler, logarithmic penalty for lower ranks, and it handles questions with several right chunks.</li>
+  </ul>
+  <div class="panel">
+    <div class="eyebrow">try it · where did the right chunk land?</div>
+    <div class="ranks" id="ranks" role="group" aria-label="Rank of the right chunk"></div>
+    <div class="results-row">
+      <div class="metric"><div class="label">Recall@10</div><div class="val" id="m-recall">1.000</div><div class="how" id="h-recall"></div></div>
+      <div class="metric"><div class="label">Reciprocal rank</div><div class="val" id="m-mrr">1.000</div><div class="how" id="h-mrr"></div></div>
+      <div class="metric"><div class="label">nDCG@10</div><div class="val" id="m-ndcg">1.000</div><div class="how" id="h-ndcg"></div></div>
+    </div>
+  </div>
+  <div class="file">src/rag/eval/retrieval_metrics.py</div>
+<pre><code><span class="kw">def</span> recall_at_k(retrieved, relevant, k):
+    <span class="kw">if not</span> relevant:
+        <span class="kw">return</span> 0.0
+    top_k_list = retrieved[:k]
+    <span class="kw">return</span> sum(1 <span class="kw">for</span> item <span class="kw">in</span> relevant <span class="kw">if</span> item <span class="kw">in</span> top_k_list) / len(relevant)
+
+<span class="kw">def</span> reciprocal_rank(retrieval, relevant):
+    <span class="kw">for</span> i, item <span class="kw">in</span> enumerate(retrieval, start=1):
+        <span class="kw">if</span> item <span class="kw">in</span> relevant:
+            <span class="kw">return</span> 1 / i
+    <span class="kw">return</span> 0.0
+
+<span class="kw">def</span> ndcg_at_k(retrieved, relevance, k):
+    dcg = sum(relevance[v] / log2(i + 2) <span class="kw">for</span> i, v <span class="kw">in</span> enumerate(retrieved[:k]) <span class="kw">if</span> v <span class="kw">in</span> relevance)
+    ideal = sorted(relevance.values(), reverse=True)[:k]
+    idcg = sum(x / log2(i + 2) <span class="kw">for</span> i, x <span class="kw">in</span> enumerate(ideal))
+    <span class="kw">return</span> dcg / idcg <span class="kw">if</span> idcg <span class="kw">else</span> 0.0</code></pre>
+  <p class="cm" style="font-size:0.85rem">The nDCG function above is condensed for reading; the real file spells the two sums out as loops.</p>
+</section>
+
+<section id="generation">
+  <div class="eyebrow">06</div>
+  <h2>Faithful, relevant, correct</h2>
+  <p>Retrieval metrics only check the chunk list. To grade the <em>answer</em>, a second LLM acts as a judge: Claude Haiku 4.5, at temperature 0 so the same answer always gets the same score. It reads a short prompt and replies with a number from 0.0 to 1.0. Each metric shows the judge a different pair of things:</p>
+  <div class="scroll"><table class="matrix">
+    <thead><tr><th>Metric</th><th>Question it answers</th><th>Question</th><th>Retrieved context</th><th>Answer</th><th>Reference answer</th></tr></thead>
+    <tbody>
+      <tr><td><b>Faithfulness</b></td><td>Is every claim in the answer backed by the context it was given? (No hallucination.)</td><td class="no">–</td><td class="dot">●</td><td class="dot">●</td><td class="no">–</td></tr>
+      <tr><td><b>Answer relevance</b></td><td>Does the answer address the question that was asked, true or not?</td><td class="dot">●</td><td class="no">–</td><td class="dot">●</td><td class="no">–</td></tr>
+      <tr><td><b>Answer correctness</b></td><td>Does the answer say the same thing as the known-correct answer?</td><td class="no">–</td><td class="no">–</td><td class="dot">●</td><td class="dot">●</td></tr>
+    </tbody>
+  </table></div>
+  <p>Faithfulness and relevance are <strong>reference-free</strong>: they never look at the right answer. Only correctness does. That's why we need all three. A real example from the gold set:</p>
+  <div class="panel">
+    <p style="margin-top:0"><b>Question:</b> "What condition was diagnosed for this patient on 2024-04-20?"<br><b>Right answer:</b> Acute viral pharyngitis</p>
+    <p><b>Dense search retrieved</b> the right patient's chart but the wrong visits: dental caries (2024-04-13), viral sinusitis (2022-02-19), acute bronchitis (2025-01-07).</p>
+    <p><b>Model answered:</b> "No condition was diagnosed on 2024-04-20. The closest diagnoses are from 2024-04-13…"</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Metric</th><th class="num">Score</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Faithfulness</td><td class="num score-good">1.0</td><td>Everything it said is true of the context it was shown.</td></tr>
+        <tr><td>Relevance</td><td class="num score-good">0.9</td><td>It answered the question that was asked.</td></tr>
+        <tr><td>Correctness</td><td class="num score-bad">0.0</td><td>The real diagnosis was pharyngitis. Retrieval failed, and only this metric noticed.</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <div class="file">src/rag/eval/generation_metrics.py (faithfulness prompt)</div>
+<pre><code>prompt = (
+    "You are evaluating whether an answer is faithful to its source context.\n\n"
+    f"Context:\n{context}\n\n"
+    f"Answer:\n{answer}\n\n"
+    "On a scale from 0.0 to 1.0, how well is every claim in the answer "
+    "supported by the context? Respond with only a decimal number "
+    "between 0.0 and 1.0."
+)
+<span class="kw">return</span> _parse_score(_ask_judge(prompt, judge_model_id, name="score-faithfulness"))</code></pre>
+  <p><code>_parse_score</code> takes the first number in the judge's reply and clamps it to 0–1. The relevance and correctness prompts follow the same shape with different inputs.</p>
+</section>
+
+<section id="harnesses">
+  <div class="eyebrow">07</div>
+  <h2>The harnesses</h2>
+  <p>A harness is the code that runs a system against a fixed test set and turns the results into numbers. We built the harness <em>before</em> any retrieval code, so every technique is measured the same way.</p>
+
+  <h3>The gold set</h3>
+  <p><code>data/gold/gold_set.json</code>: 250 questions, each with the chunk ID(s) that answer it and a reference answer. 14 were written by hand; 236 were generated by a template script that reads each chunk's own <code>date : description</code> lines, with no LLM, so every answer is correct by construction. 174 target internal chunks and 76 target restricted ones (~70/30), across 10 sections.</p>
+
+  <h3>Retrieval harness: <code>run_retrieval_eval</code></h3>
+  <p>Pass in any retrieval function and it scores it on every gold question. Swapping the function is how each ladder rung is benchmarked; swapping <code>user_clearance</code> gives the RBAC table.</p>
+  <div class="file">src/rag/eval/harness.py</div>
+<pre><code><span class="kw">for</span> entry <span class="kw">in</span> gold_set:
+    relevant = set(entry["relevant_chunk_ids"])
+    person_id = _derive_person_id(entry["relevant_chunk_ids"][0]) <span class="kw">if</span> scope_to_person <span class="kw">else</span> None
+    retrieved = retrieve_fn(entry["query"], user_clearance=user_clearance, person_id=person_id, k=k)
+    <span class="kw">if</span> count_identical_twins:
+        twin_to_gold = find_identical_twins(entry["relevant_chunk_ids"])
+        retrieved = collapse_identical_twins(retrieved, twin_to_gold)
+
+    recall_scores.append(recall_at_k(retrieved, relevant, k))
+    rr_scores.append(reciprocal_rank(retrieved, relevant))
+    ndcg_scores.append(ndcg_at_k(retrieved, {c: 1.0 <span class="kw">for</span> c <span class="kw">in</span> relevant}, k))</code></pre>
+  <p><code>scope_to_person=True</code> searches only the patient the question is about, like a clinician with that chart open. It isn't cheating: the clinician already knows whose chart they're in.</p>
+
+  <h3>Generation harness: <code>run_generation_eval</code></h3>
+<pre class="mermaid">
+flowchart LR
+  Q[gold question] --> R[retrieve_fn]
+  R --> T[get chunk texts<br/>or compress]
+  T --> S[sanitize each chunk]
+  S --> G[generate_answer<br/>Bedrock]
+  G --> J1[faithfulness]
+  G --> J2[relevance]
+  G --> J3[correctness]
+  G --> P[redact_pii<br/>for output + traces]
+</pre>
+  <p>Each question costs 4 Bedrock calls (1 answer + 3 judges). The AWS account's rate limit made the full 250-question run (2,000 calls for two models) impractical, so <code>scripts/run_generation_benchmark.py</code> runs a seeded random 50-question sample and spaces calls at least 12 seconds apart.</p>
+
+  <h3>CI regression gate</h3>
+  <p>Re-embedding 92k chunks on every push would be slow, so <code>scripts/build_ci_fixture.py</code> exports 5 real people (1,799 chunks with their embeddings) and 20 matching gold questions into <code>tests/fixtures/</code>. GitHub Actions starts a pgvector container, loads that fixture, and <code>test_retrieval_regression.py</code> fails the build if dense retrieval drops below a frozen baseline.</p>
+
+  <h3>RBAC fuzz test</h3>
+  <p><code>test_rbac_fuzz.py</code> tries 30 random (clearance, person) combinations and checks one rule every time: no returned chunk is above the user's tier or belongs to a different person.</p>
+
+  <h3>Tracing</h3>
+  <p>Langfuse records each question as one trace: retrieve → sanitize → generate → judge, with token counts and cost. Chunk text is truncated before it leaves the machine.</p>
+</section>
+
+<section id="twins">
+  <div class="eyebrow">08</div>
+  <h2>The twin fix</h2>
+  <p>A <strong>twin</strong> is a chunk with exactly the same text as another chunk of the same patient. They're everywhere because Synthea copies some sections into every visit file: 36% of all chunks repeat another chunk in the same chart, and 63 of the 251 gold chunks have at least one twin.</p>
+  <div class="panel">
+    <div class="eyebrow">gold question q059 · "Does this patient have any known allergies?"</div>
+    <p style="margin:0.5rem 0">This patient has 82 visits. Every visit has the same chunk, <code>ALLERGIES: No Known Allergies</code>. The gold set says the answer is the copy from <b>visit 45</b>.</p>
+    <div class="scroll"><table>
+      <thead><tr><th></th><th>What came back at rank 1</th><th>Scored as</th></tr></thead>
+      <tbody>
+        <tr><td>Before</td><td>visit 18's copy (identical text), picked by disk order</td><td class="score-bad">miss: 0 recall, 0 MRR</td></tr>
+        <tr><td>Fix 1 only</td><td>the same copy every run (lowest chunk_id)</td><td class="score-bad">still a miss, but stable</td></tr>
+        <tr><td>Fix 1 + 2</td><td>any identical copy counts as the gold chunk</td><td class="score-good">hit: 1.0 recall, 1.0 MRR</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <h3>Problem 1: results depended on disk order</h3>
+  <p>All 82 copies have identical embeddings and identical keyword scores, so they tie. With nothing to break a tie, Postgres returns tied rows in whatever order they're stored. When <code>backfill_person_id.py</code> rewrote every row, that order changed, and the published scores stopped reproducing (hybrid recall went from 0.586 to 0.562 with no code change). <strong>Fix:</strong> add <code>chunk_id</code> as a second sort key in dense, sparse, RRF and rerank.</p>
+  <h3>Problem 2: correct answers were scored as wrong</h3>
+  <p>Visit 18's copy says exactly what visit 45's says, dates included, but the metric compared IDs. <strong>Fix:</strong> before scoring, any retrieved twin of a gold chunk is renamed to the gold ID. Only the first copy counts, so finding five copies can't score five times. A different patient's identical chunk still counts as wrong.</p>
+  <div class="file">src/rag/eval/retrieval_metrics.py</div>
+<pre><code><span class="kw">def</span> collapse_identical_twins(retrieved: list[str], twin_to_gold: dict[str, str]) -&gt; list[str]:
+    seen_gold: set[str] = set()
+    collapsed = []
+    <span class="kw">for</span> chunk_id <span class="kw">in</span> retrieved:
+        gold = twin_to_gold.get(chunk_id, chunk_id)
+        <span class="kw">if</span> gold <span class="kw">in</span> seen_gold:
+            collapsed.append(f"{chunk_id}#duplicate")
+        <span class="kw">else</span>:
+            seen_gold.add(gold)
+            collapsed.append(gold)
+    <span class="kw">return</span> collapsed</code></pre>
+  <div class="file">src/rag/eval/harness.py · find_identical_twins (the SQL)</div>
+<pre><code>SELECT twin.chunk_id, gold.chunk_id
+FROM chunks gold
+JOIN chunks twin
+  ON twin.person_id = gold.person_id
+ AND twin.text = gold.text
+ AND twin.chunk_id &lt;&gt; gold.chunk_id
+WHERE gold.chunk_id = ANY(%s)
+  AND NOT twin.chunk_id = ANY(%s)</code></pre>
+</section>
+
+<section id="results">
+  <div class="eyebrow">09</div>
+  <h2>Results</h2>
+  <p>Person-scoped retrieval, all 250 gold questions, after both fixes. Switch the scoring to see how much the twin correction changes. "Exact ID" is the old way of scoring, now stable.</p>
+  <div class="panel">
+    <div class="chart-head">
+      <h3 style="margin:0">Retrieval ladder, person-scoped</h3>
+      <div class="seg" role="group" aria-label="Scoring">
+        <button type="button" data-mode="twins" aria-pressed="true">Twins count</button>
+        <button type="button" data-mode="strict" aria-pressed="false">Exact ID</button>
+      </div>
+    </div>
+    <svg id="chart" viewBox="0 0 720 300" role="img" aria-label="Grouped bar chart of Recall@10, MRR and nDCG@10 for dense, hybrid and rerank"></svg>
+    <div class="legend"><span style="--c:var(--s1)">Dense</span><span style="--c:var(--s2)">Hybrid</span><span style="--c:var(--s3)">+ Rerank</span></div>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>Technique</th><th class="num">Recall@10</th><th class="num">MRR</th><th class="num">nDCG@10</th><th class="num">Recall, exact ID</th><th class="num">Recall, old docs</th></tr></thead>
+    <tbody>
+      <tr><td>Dense</td><td class="num">0.654</td><td class="num">0.491</td><td class="num">0.530</td><td class="num">0.442</td><td class="num">0.430</td></tr>
+      <tr><td>Hybrid</td><td class="num">0.806</td><td class="num">0.668</td><td class="num">0.700</td><td class="num">0.590</td><td class="num">0.586</td></tr>
+      <tr><td>+ Rerank</td><td class="num"><b>0.942</b></td><td class="num"><b>0.836</b></td><td class="num"><b>0.861</b></td><td class="num">0.726</td><td class="num">0.710</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Access control, dense, person-scoped</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Clearance</th><th class="num">Recall@10</th><th class="num">MRR</th><th class="num">nDCG@10</th></tr></thead>
+    <tbody>
+      <tr><td><span class="tag restricted">restricted</span> sees everything</td><td class="num">0.654</td><td class="num">0.491</td><td class="num">0.530</td></tr>
+      <tr><td><span class="tag internal">internal</span> restricted chunks hidden</td><td class="num">0.496</td><td class="num">0.378</td><td class="num">0.406</td></tr>
+    </tbody>
+  </table></div>
+  <p>The internal drop is the filter working: the 76 questions about restricted content become unanswerable for a user who isn't allowed to see it.</p>
+
+  <h3>Unscoped (search every patient)</h3>
+  <p>Searching all 234 people at once is much harder. Here the twin correction changes nothing at any rung, because the top 10 is mostly filled by other patients' copies, which correctly don't count.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Technique</th><th class="num">Recall@10</th><th class="num">MRR</th><th class="num">nDCG@10</th></tr></thead>
+    <tbody>
+      <tr><td>Dense</td><td class="num">0.102</td><td class="num">0.068</td><td class="num">0.076</td></tr>
+      <tr><td>Hybrid</td><td class="num">0.330</td><td class="num">0.182</td><td class="num">0.217</td></tr>
+      <tr><td>+ Rerank</td><td class="num">0.306</td><td class="num">0.193</td><td class="num">0.219</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Generation, 50-question sample</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Retrieval</th><th>Model</th><th class="num">Faithful</th><th class="num">Relevant</th><th class="num">Correct</th></tr></thead>
+    <tbody>
+      <tr><td>Dense</td><td>Claude Haiku 4.5</td><td class="num">0.980</td><td class="num">0.906</td><td class="num">0.599</td></tr>
+      <tr><td>Dense</td><td>gpt-oss-120b</td><td class="num">0.919</td><td class="num">0.940</td><td class="num">0.639</td></tr>
+      <tr><td>Rerank</td><td>Claude Haiku 4.5</td><td class="num">0.942</td><td class="num">0.906</td><td class="num"><b>0.819</b></td></tr>
+      <tr><td>Rerank</td><td>gpt-oss-120b</td><td class="num">0.921</td><td class="num">0.942</td><td class="num"><b>0.791</b></td></tr>
+    </tbody>
+  </table></div>
+  <p>Faithfulness and relevance barely move between rungs. Correctness jumps by up to 0.22 with better retrieval, so the retrieval gains do reach the final answer. These runs predate the tiebreaker, which can slightly change which context the model sees; the twin correction doesn't affect them, since answers are judged against the reference text, not chunk IDs.</p>
+</section>
+</main>
+</div>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+(function () {
+  var tabs = document.querySelectorAll('[role="tab"]');
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      tabs.forEach(function (t) {
+        var on = t === tab;
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+      });
+    });
+  });
+
+  var ranks = document.getElementById('ranks');
+  var options = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0];
+  function setRank(r) {
+    ranks.querySelectorAll('button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(Number(b.dataset.r) === r));
+    });
+    var found = r > 0;
+    var recall = found ? 1 : 0;
+    var rr = found ? 1 / r : 0;
+    var ndcg = found ? 1 / Math.log2(r + 1) : 0;
+    document.getElementById('m-recall').textContent = recall.toFixed(3);
+    document.getElementById('m-mrr').textContent = rr.toFixed(3);
+    document.getElementById('m-ndcg').textContent = ndcg.toFixed(3);
+    document.getElementById('h-recall').textContent = found ? 'in the top 10 → 1' : 'not in the top 10 → 0';
+    document.getElementById('h-mrr').textContent = found ? '1 / ' + r : 'never found → 0';
+    document.getElementById('h-ndcg').textContent = found ? '1 / log2(' + r + ' + 1)' : 'never found → 0';
+  }
+  options.forEach(function (r) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.r = r;
+    b.textContent = r === 0 ? 'not found' : '#' + r;
+    b.addEventListener('click', function () { setRank(r); });
+    ranks.appendChild(b);
+  });
+  setRank(1);
+
+  var data = {
+    twins: { Dense: [0.654, 0.491, 0.530], Hybrid: [0.806, 0.668, 0.700], '+ Rerank': [0.942, 0.836, 0.861] },
+    strict: { Dense: [0.442, 0.267, 0.308], Hybrid: [0.590, 0.440, 0.475], '+ Rerank': [0.726, 0.603, 0.632] }
+  };
+  var metrics = ['Recall@10', 'MRR', 'nDCG@10'];
+  var colors = ['var(--s1)', 'var(--s2)', 'var(--s3)'];
+  var svg = document.getElementById('chart');
+  var tip = document.getElementById('tip');
+  var NS = 'http://www.w3.org/2000/svg';
+  var W = 720, H = 300, L = 44, R = 12, T = 16, B = 36;
+  var plotH = H - T - B, plotW = W - L - R;
+  function y(v) { return T + plotH * (1 - v); }
+  function el(name, attrs, text) {
+    var e = document.createElementNS(NS, name);
+    for (var a in attrs) e.setAttribute(a, attrs[a]);
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function draw(mode) {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    [0, 0.25, 0.5, 0.75, 1].forEach(function (v) {
+      svg.appendChild(el('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: 'var(--rule)', 'stroke-width': 1 }));
+      svg.appendChild(el('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'var(--ink-3)' }, v.toFixed(2)));
+    });
+    var series = Object.keys(data[mode]);
+    var groupW = plotW / metrics.length;
+    var barW = Math.min(52, (groupW * 0.72) / series.length);
+    metrics.forEach(function (m, mi) {
+      var gx = L + groupW * mi + groupW / 2;
+      svg.appendChild(el('text', { x: gx, y: H - 12, 'text-anchor': 'middle', 'font-size': 13, fill: 'var(--ink)' }, m));
+      series.forEach(function (s, si) {
+        var v = data[mode][s][mi];
+        var x = gx + (si - (series.length - 1) / 2) * (barW + 2) - barW / 2;
+        var h = plotH * v;
+        var r = Math.min(4, barW / 2);
+        var top = y(v), bottom = T + plotH;
+        var d = 'M' + x + ',' + bottom + ' V' + (top + r) + ' Q' + x + ',' + top + ' ' + (x + r) + ',' + top +
+          ' H' + (x + barW - r) + ' Q' + (x + barW) + ',' + top + ' ' + (x + barW) + ',' + (top + r) + ' V' + bottom + ' Z';
+        var bar = el('path', { d: d, fill: colors[si] });
+        svg.appendChild(bar);
+        svg.appendChild(el('text', { x: x + barW / 2, y: top - 5, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--ink-2)' }, v.toFixed(3)));
+        var hit = el('rect', { x: x - 1, y: T, width: barW + 2, height: plotH, fill: 'transparent' });
+        hit.addEventListener('mousemove', function (e) {
+          tip.hidden = false;
+          tip.textContent = s + ' · ' + m + ' · ' + v.toFixed(3);
+          tip.style.left = (e.clientX + 12) + 'px';
+          tip.style.top = (e.clientY - 28) + 'px';
+        });
+        hit.addEventListener('mouseleave', function () { tip.hidden = true; });
+        svg.appendChild(hit);
+      });
+    });
+    svg.appendChild(el('line', { x1: L, x2: W - R, y1: T + plotH, y2: T + plotH, stroke: 'var(--ink-3)', 'stroke-width': 1 }));
+  }
+  document.querySelectorAll('.seg button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.seg button').forEach(function (o) { o.setAttribute('aria-pressed', String(o === b)); });
+      draw(b.dataset.mode);
+    });
+  });
+  draw('twins');
+})();
+</script>

@@ -41,7 +41,7 @@ def cross_encoder_rerank(query: str, user_clearance: str, person_id: str | None,
     pairs = [(query, texts[chunk_id]) for chunk_id in candidate_ids]
     scores = model.predict(pairs)
 
-    ranked = sorted(zip(candidate_ids, scores), key=lambda pair: pair[1], reverse=True)
+    ranked = sorted(zip(candidate_ids, scores), key=lambda pair: (-float(pair[1]), pair[0]))
     results = [chunk_id for chunk_id, _score in ranked[:k]]
 
     get_langfuse().update_current_span(

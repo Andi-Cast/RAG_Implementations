@@ -36,3 +36,16 @@ def ndcg_at_k(retrieved: list[str], relevance: dict[str, float], k: int) -> floa
     if idcg == 0:
         return 0.0
     return dcg / idcg
+
+
+def collapse_identical_twins(retrieved: list[str], twin_to_gold: dict[str, str]) -> list[str]:
+    seen_gold: set[str] = set()
+    collapsed = []
+    for chunk_id in retrieved:
+        gold = twin_to_gold.get(chunk_id, chunk_id)
+        if gold in seen_gold:
+            collapsed.append(f"{chunk_id}#duplicate")
+        else:
+            seen_gold.add(gold)
+            collapsed.append(gold)
+    return collapsed

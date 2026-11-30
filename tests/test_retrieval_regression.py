@@ -3,9 +3,9 @@ import json
 from rag.eval.harness import run_retrieval_eval
 from rag.retrieval.dense import naive_dense_retrieve
 
-BASELINE_RECALL_AT_10 = 0.45
-BASELINE_MRR = 0.20
-BASELINE_NDCG_AT_10 = 0.26
+BASELINE_RECALL_AT_10 = 0.70
+BASELINE_MRR = 0.45
+BASELINE_NDCG_AT_10 = 0.51
 
 
 def test_naive_dense_retrieve_meets_baseline_on_ci_fixture():

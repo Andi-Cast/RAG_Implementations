@@ -29,7 +29,7 @@ def sparse_retrieve(
         ORDER BY ts_rank(
             to_tsvector('english', text),
             to_tsquery('english', regexp_replace(plainto_tsquery('english', %s)::text, ' & ', ' | ', 'g'))
-        ) DESC
+        ) DESC, chunk_id
         LIMIT %s;
         """
 

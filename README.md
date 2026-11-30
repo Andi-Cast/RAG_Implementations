@@ -85,7 +85,7 @@ graph TD
 - Security metrics: access-control leakage rate, injection-defense success rate, PII-redaction recall
 - A pluggable harness (`harness.py`) that scores any retrieval function against the gold set — the same harness runs unchanged for every rung of the retrieval ladder, you just swap the function passed in
 
-**Gold set** (`data/gold/gold_set.json`) — 250 queries against real corpus chunks: the original 14 hand-drafted (spanning routine clinical facts and `restricted`-tier content like substance-use screening and an intimate-partner-abuse finding, including one multi-chunk query), plus 236 generated deterministically by `scripts/generate_gold_set_candidates.py` — a template-based parser, **not an LLM**, that reads each sampled chunk's own structured `date : description (type)` text directly and builds a question/answer pair from it, so every answer is correct by construction rather than generated-then-hoped-to-be-right. Stratified ~70/30 internal/restricted (preserving the original set's deliberate restricted-tier emphasis against the real corpus's ~93/7 split) across 9 sections, excluding pure metadata sections (`DEMOGRAPHICS`, and `ENCOUNTER_META` for `internal`).
+**Gold set** (`data/gold/gold_set.json`) — 250 queries against real corpus chunks: the original 14 hand-drafted (spanning routine clinical facts and `restricted`-tier content like substance-use screening and an intimate-partner-abuse finding, including one multi-chunk query), plus 236 generated deterministically by `scripts/generate_gold_set_candidates.py` — a template-based parser, **not an LLM**, that reads each sampled chunk's own structured `date : description (type)` text directly and builds a question/answer pair from it, so every answer is correct by construction rather than generated-then-hoped-to-be-right. Stratified ~70/30 internal/restricted (preserving the original set's deliberate restricted-tier emphasis against the real corpus's ~93/7 split) across 10 sections, excluding pure metadata sections (`DEMOGRAPHICS`, and `ENCOUNTER_META` for `internal`).
 
 **Retrieval** (`src/rag/retrieval/`)
 - Naive dense retrieval — rung 1: embeds the query with the same model used to embed the corpus (`BAAI/bge-small-en-v1.5`), then ranks chunks by cosine distance via pgvector's `<=>` operator directly in SQL (`dense.py`)
@@ -99,17 +99,17 @@ graph TD
 
 ### Retrieval ladder, person-scoped (the realistic scenario)
 
-This is the headline result, and it only exists because of a real bug found and fixed mid-project (see "A real bug, found honestly" below). Scored against the full 250-query gold set, retrieval scoped to the one real person each query is actually about — the realistic clinical workflow, where a clinician already has *this specific patient's* chart open rather than searching the whole system:
+This is the headline result, and it only exists because of a real bug found and fixed mid-project (see "A real bug, found honestly" below). Scored against the full 250-query gold set, retrieval scoped to the one real person each query is actually about — the realistic clinical workflow, where a clinician already has *this specific patient's* chart open rather than searching the whole system. Scored with twin-aware matching, where an identical-text copy of the gold chunk from the same patient counts as a hit (see "A second bug" below for why). Scored by exact chunk ID instead, the same runs give 0.442 / 0.590 / 0.726 Recall@10:
 
 | Technique | Recall@10 | MRR | nDCG@10 |
 |---|---|---|---|
-| Naive dense (baseline) | 0.430 | 0.260 | 0.300 |
-| Hybrid (dense + keyword, RRF) | 0.586 | 0.432 | 0.468 |
-| + Cross-encoder rerank | **0.710** | **0.588** | **0.617** |
+| Naive dense (baseline) | 0.654 | 0.491 | 0.530 |
+| Hybrid (dense + keyword, RRF) | 0.806 | 0.668 | 0.700 |
+| + Cross-encoder rerank | **0.942** | **0.836** | **0.861** |
 
 ![Retrieval ladder benchmark chart, person-scoped](docs/images/person_scoped_ladder.png)
 
-Every single rung improves on every single metric — the cleanest, most textbook-shaped result this project has produced. Naive dense → hybrid is +36% relative recall; hybrid → rerank is another +21%; naive dense → rerank overall is +65%. Unlike the unscoped numbers below, nothing here hits a ceiling or moves backwards, because this is the problem the retrieval ladder is actually meant to solve: finding the right fact inside one person's real, multi-visit chart, not finding the right person out of 234.
+Every single rung improves on every single metric — the cleanest, most textbook-shaped result this project has produced. Naive dense → hybrid is +23% relative recall; hybrid → rerank is another +17%; naive dense → rerank overall is +44%. Unlike the unscoped numbers below, nothing here hits a ceiling or moves backwards, because this is the problem the retrieval ladder is actually meant to solve: finding the right fact inside one person's real, multi-visit chart, not finding the right person out of 234.
 
 Also worth naming honestly: "hybrid" here uses Postgres full-text search (`ts_rank`) rather than the literal BM25 formula, and required converting its default AND-matching into OR-matching to behave like a real ranked retriever rather than an all-or-nothing filter — a deliberate, documented deviation, not an oversight (see `PROGRESS.md`'s improvement log for details).
 
@@ -123,6 +123,18 @@ The cause: `patient_id` is `Path(file_path).stem` from `chunker.py` — and Synt
 
 The fix, without re-chunking or re-embedding anything: a new `person_id` column, backfilled (`scripts/backfill_person_id.py`) by matching the standard UUID shape Synthea embeds in every filename and dropping the encounter-index digits appended after it. Re-running the benchmark against the real person-level scope produced the actually-interesting, non-degenerate numbers in the table above. This is also how the "234 people, not 200" correction elsewhere in this README was discovered — independently cross-checked by a second extraction method before trusting it.
 
+### A second bug: benchmark numbers that drifted with no code change
+
+Re-running the benchmark weeks later gave different person-scoped numbers than this README had published (hybrid Recall@10 0.586 → 0.562), with no change to the retrieval code, the harness, or the gold set. The cause was ties. Synthea copies some sections word-for-word into every visit file, so **36% of all chunks have an identical-text twin in the same person's chart**, and 63 of the 251 gold chunks have at least one. A twin has the same embedding and the same `ts_rank`, so the two tie exactly, and none of the retrieval queries had a tiebreaker. Postgres returned tied rows in on-disk order, and that order changed when `backfill_person_id.py` rewrote every row.
+
+A concrete case: gold query q059 ("Does this patient have any known allergies?") points at one patient's visit-45 `ALLERGIES: No Known Allergies` chunk. That patient has 82 visits, each with the identical chunk. Dense retrieval returned the visit-18 copy at rank 1, and the eval scored a perfect answer as a total miss.
+
+Two fixes:
+- **Deterministic ties.** `chunk_id` is now the second sort key in dense, sparse, RRF fusion and reranking, so the same query on the same data always returns the same list (`tests/test_identical_twins.py`, `tests/test_fusion_rrf.py`).
+- **Twin-aware scoring.** `run_retrieval_eval` now counts a retrieved twin of a gold chunk as the gold chunk (`find_identical_twins` + `collapse_identical_twins`). Only the first copy counts, so retrieving five copies can't score five times, and an identical chunk from a *different* patient still counts as wrong. `count_identical_twins=False` gives the strict exact-ID scores.
+
+The tables above use twin-aware scoring. Unscoped numbers don't change under it, because there the top 10 is mostly filled by other patients' copies, which correctly don't count.
+
 ### Retrieval ladder, unscoped (population-level/research search)
 
 The other legitimate use case — cross-person search across the whole corpus, e.g. "find patients with condition X" for research or quality reporting — scored against the same 250-query gold set with no person filter at all:
@@ -130,7 +142,7 @@ The other legitimate use case — cross-person search across the whole corpus, e
 | Technique | Recall@10 | MRR | nDCG@10 |
 |---|---|---|---|
 | Naive dense (baseline) | 0.102 | 0.068 | 0.076 |
-| Hybrid (dense + keyword, RRF) | **0.330** | 0.177 | 0.213 |
+| Hybrid (dense + keyword, RRF) | **0.330** | 0.182 | 0.217 |
 | + Cross-encoder rerank | 0.306 | **0.193** | **0.219** |
 
 ![Retrieval ladder benchmark chart, unscoped](docs/images/unscoped_ladder.png)
@@ -143,8 +155,8 @@ Naive dense retrieval, same 250-query gold set, person-scoped, scored per role:
 
 | Clearance | Recall@10 | MRR | nDCG@10 |
 |---|---|---|---|
-| `restricted` (sees everything) | 0.438 | 0.262 | 0.303 |
-| `internal` (can't see `restricted`-tier chunks) | **0.272** | **0.147** | **0.176** |
+| `restricted` (sees everything) | 0.654 | 0.491 | 0.530 |
+| `internal` (can't see `restricted`-tier chunks) | **0.496** | **0.378** | **0.406** |
 
 ![RBAC pre-filter benchmark chart, person-scoped](docs/images/rbac_results.png)
 
@@ -169,16 +181,16 @@ Two Bedrock models (`generate_answer()`, Converse API) scored against the same r
 
 | Model | Faithfulness | Answer Relevance | Answer Correctness |
 |---|---|---|---|
-| Claude Haiku 4.5 | 0.9415 | 0.906 | **0.819** |
-| gpt-oss-120b | 0.9214 | 0.942 | **0.791** |
+| Claude Haiku 4.5 | 0.942 | 0.906 | **0.819** |
+| gpt-oss-120b | 0.921 | 0.942 | **0.791** |
 
 ![Generation-model comparison, cross-encoder rerank](docs/images/generation_comparison_rerank.png)
 
 Three distinct metrics, deliberately: **faithfulness** (is the answer grounded in the context it was actually given, i.e. no hallucination) and **answer relevance** (does the answer address the question asked) are both *reference-free* — they never look at the gold set's hand-written `reference_answer`. **Answer correctness** is the one metric that does, checking whether the generated answer actually conveys the same information as the known-correct answer.
 
-That distinction is the whole story, and switching retrieval rungs proves it directly: faithfulness/relevance barely move between the two tables (both stay in the ~0.90-0.98 range, since the model is still faithfully answering from *whatever* context it's given either way), but **answer correctness jumps from ~0.60 to ~0.80-0.82** for both models when retrieval improves from naive dense to cross-encoder rerank. That's a direct, measured confirmation that the retrieval ladder's own recall gains (naive dense 0.430 → rerank 0.710 Recall@10, person-scoped, see above) translate into materially better final answers, not just better-looking retrieval numbers in isolation. A model can still be perfectly faithful to the *wrong* retrieved context and flatly incorrect — faithfulness/relevance alone would hide that; answer correctness is what surfaces it, which is exactly what the worked example below shows happening on one specific query even with person-scoping and the baseline retrieval rung in place.
+That distinction is the whole story, and switching retrieval rungs proves it directly: faithfulness/relevance barely move between the two tables (both stay in the ~0.90-0.98 range, since the model is still faithfully answering from *whatever* context it's given either way), but **answer correctness jumps from ~0.60 to ~0.80-0.82** for both models when retrieval improves from naive dense to cross-encoder rerank. That's a direct, measured confirmation that the retrieval ladder's own recall gains (naive dense 0.654 → rerank 0.942 Recall@10, person-scoped, see above) translate into materially better final answers, not just better-looking retrieval numbers in isolation. A model can still be perfectly faithful to the *wrong* retrieved context and flatly incorrect — faithfulness/relevance alone would hide that; answer correctness is what surfaces it, which is exactly what the worked example below shows happening on one specific query even with person-scoping and the baseline retrieval rung in place.
 
-One limitation worth naming directly: Haiku judges both models' answers, including its own — a single fixed judge keeps the comparison internally consistent, but a model judging its own output is a known potential source of self-favoring bias. A second, smaller one: these tables are each a 50-query random sample (seeded for reproducibility) of the 250-query gold set, not the full set — the account's Bedrock on-demand rate limit throttles a full 1,000-call run (250 queries × 2 models × 1 generate + 3 judge calls) badly enough that even paced, serialized calls would take hours; 50 queries (200 calls per model) was the practical tradeoff that still finishes in well under an hour. A third, now fixed: judge calls are pinned to `temperature=0.0` (`converse_paced()` in `bedrock_client.py`) specifically so a score for the same (context, answer) pair doesn't wobble between reruns of the same eval — `generate_answer`'s own calls are deliberately left at Bedrock's default temperature, since some variation in the model's actual answer is realistic and not something to suppress.
+One limitation worth naming directly: Haiku judges both models' answers, including its own — a single fixed judge keeps the comparison internally consistent, but a model judging its own output is a known potential source of self-favoring bias. A second, smaller one: these tables are each a 50-query random sample (seeded for reproducibility) of the 250-query gold set, not the full set — the account's Bedrock on-demand rate limit throttles a full 2,000-call run (250 queries × 2 models × (1 generate + 3 judge calls)) badly enough that even paced, serialized calls would take hours; 50 queries (200 calls per model) was the practical tradeoff that still finishes in well under an hour. A third, now fixed: judge calls are pinned to `temperature=0.0` (`converse_paced()` in `bedrock_client.py`) specifically so a score for the same (context, answer) pair doesn't wobble between reruns of the same eval — `generate_answer`'s own calls are deliberately left at Bedrock's default temperature, since some variation in the model's actual answer is realistic and not something to suppress.
 
 ### Worked example: when good-looking metrics hide a real failure
 
@@ -204,13 +216,14 @@ A real trace from the gold set, correctly person-scoped (searching only this one
 > | Answer Relevance | **0.9** | The answer directly addresses the question asked |
 > | Answer Correctness | **0.0** | The answer is simply wrong — the real diagnosis was pharyngitis |
 
-Retrieval failed here even with the right person in scope: dense embeddings are good at topical similarity ("pharyngitis" ≈ "throat infection") but bad at exact structured matching — a date string like `2024-04-20` isn't semantically meaningful to a bi-encoder the way a clinical concept is, so among this one person's dozens of dated entries, the wrong visits still outranked the right one. The model then did the honest thing with what it was given. **Faithfulness and relevance both scored as if the system worked.** Only `answer_correctness` — the one metric that actually checks against ground truth — caught that it didn't. This is the concrete version of the aggregate ~57%-of-the-time gap in the person-scoped table above (naive dense's 0.430 recall@10), and the reason this project measures three generation metrics instead of two.
+Retrieval failed here even with the right person in scope: dense embeddings are good at topical similarity ("pharyngitis" ≈ "throat infection") but bad at exact structured matching — a date string like `2024-04-20` isn't semantically meaningful to a bi-encoder the way a clinical concept is, so among this one person's dozens of dated entries, the wrong visits still outranked the right one. The model then did the honest thing with what it was given. **Faithfulness and relevance both scored as if the system worked.** Only `answer_correctness` — the one metric that actually checks against ground truth — caught that it didn't. This is the concrete version of the aggregate ~35%-of-the-time gap in the person-scoped table above (naive dense's 0.654 recall@10), and the reason this project measures three generation metrics instead of two.
 
 ## What's next
 
 - AWS Bedrock integration: Guardrails benchmarked against the hand-rolled security layer, and a Bedrock Knowledge Base as one managed-RAG baseline row
 - FastAPI serving with role derived from authenticated identity, never from client input
 - Re-run the generation-model comparison against the hybrid rung too (naive dense and cross-encoder rerank are both done), and against the full 250-query gold set if/when Bedrock rate limits allow it
+- Re-run both generation benchmarks now that retrieval breaks ties deterministically (the published generation numbers predate that change, so the context each query received may differ slightly)
 - Re-run the generation benchmark with `compress=True` to measure contextual compression's actual payoff (shorter context, cost/latency), now that it's wired in
 
 ## Deliberately not used (and why this matters for evaluating the project)

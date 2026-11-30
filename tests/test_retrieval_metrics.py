@@ -1,6 +1,11 @@
 import pytest
 
-from rag.eval.retrieval_metrics import ndcg_at_k, reciprocal_rank, recall_at_k
+from rag.eval.retrieval_metrics import (
+    collapse_identical_twins,
+    ndcg_at_k,
+    reciprocal_rank,
+    recall_at_k,
+)
 
 
 def test_recall_at_k_partial_match():
@@ -57,3 +62,26 @@ def test_ndcg_at_k_perfect_ranking_scores_one():
 
 def test_ndcg_at_k_no_relevance_info():
     assert ndcg_at_k(["c1", "c2"], {}, k=2) == 0.0
+
+
+
+def test_collapse_twins_counts_a_twin_as_the_gold_chunk():
+    retrieved = ["other", "twin_of_g"]
+    collapsed = collapse_identical_twins(retrieved, twin_to_gold={"twin_of_g": "g"})
+    assert collapsed == ["other", "g"]
+    assert recall_at_k(collapsed, {"g"}, k=10) == 1.0
+    assert reciprocal_rank(collapsed, {"g"}) == 0.5
+
+
+def test_collapse_twins_only_counts_the_first_copy():
+    retrieved = ["twin_a", "g", "twin_b"]
+    collapsed = collapse_identical_twins(retrieved, twin_to_gold={"twin_a": "g", "twin_b": "g"})
+    assert collapsed[0] == "g"
+    assert collapsed.count("g") == 1
+    assert len(collapsed) == 3
+    assert ndcg_at_k(collapsed, {"g": 1.0}, k=10) == 1.0
+
+
+def test_collapse_twins_leaves_results_alone_when_there_are_no_twins():
+    retrieved = ["c1", "c2", "c3"]
+    assert collapse_identical_twins(retrieved, twin_to_gold={}) == retrieved

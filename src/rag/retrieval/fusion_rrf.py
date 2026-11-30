@@ -20,5 +20,5 @@ def reciprocal_rank_fusion(
         for rank, chunk_id in enumerate(ranking, start=1):
             scores[chunk_id] = scores.get(chunk_id, 0.0) + 1 / (k + rank)
 
-    ranked_chunk_ids = sorted(scores, key=lambda chunk_id: scores[chunk_id], reverse=True)
+    ranked_chunk_ids = sorted(scores, key=lambda chunk_id: (-scores[chunk_id], chunk_id))
     return ranked_chunk_ids[:top_k]
