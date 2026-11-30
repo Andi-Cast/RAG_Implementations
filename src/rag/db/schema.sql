@@ -18,3 +18,7 @@ CREATE TABLE chunks (
     clearance_tier TEXT NOT NULL,
     embedding VECTOR(384) NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS chunks_person_id_idx ON chunks (person_id);
+
+CREATE INDEX IF NOT EXISTS chunks_text_fts_idx ON chunks USING GIN (to_tsvector('english', text));

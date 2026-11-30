@@ -245,3 +245,12 @@ docker compose up -d
 docker compose exec -T postgres psql -U rag -d rag -f - < src/rag/db/schema.sql
 uv run pytest tests/
 ```
+
+Reproduce the retrieval-ladder and RBAC tables above (prints them as markdown; about 20 minutes, mostly the cross-encoder reranker; tracing off so it doesn't send ~2,000 traces to Langfuse):
+
+```bash
+LANGFUSE_TRACING_ENABLED=false PYTHONPATH=src uv run python scripts/run_retrieval_benchmark.py
+LANGFUSE_TRACING_ENABLED=false PYTHONPATH=src uv run python scripts/run_retrieval_benchmark.py --exact-id
+```
+
+The second command scores by exact chunk ID instead of counting identical-text twins as hits.

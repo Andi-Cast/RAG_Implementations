@@ -437,14 +437,17 @@ CREATE TABLE chunks (
     person_id      TEXT,            -- stable per person, backfilled
     clearance_tier TEXT NOT NULL,
     embedding      VECTOR(384) NOT NULL
-);</code></pre>
+);
+
+CREATE INDEX IF NOT EXISTS chunks_person_id_idx ON chunks (person_id);
+CREATE INDEX IF NOT EXISTS chunks_text_fts_idx ON chunks USING GIN (to_tsvector('english', text));</code></pre>
   <ul>
     <li><strong><code>person_id</code></strong> is populated after ingest by <code>scripts/backfill_person_id.py</code>, which maps each distinct <code>patient_id</code> to its person with the same regex the harness uses. It is what lets a query be scoped to one person's records.</li>
     <li><strong>Why pgvector:</strong> the vector, its text, and its <code>clearance_tier</code> sit in the same row, so one SQL statement can filter by tier <em>and</em> rank by similarity together. That is what makes the pre-filter possible. Vector stores with weak metadata filtering would push you toward post-filtering.</li>
     <li><strong><code>get_connection()</code></strong> opens a <code>psycopg</code> 3 connection from <code>DATABASE_URL</code> (default <code>postgresql://rag:rag@localhost:5432/rag</code>) and calls <code>register_vector(conn)</code>, so numpy arrays pass directly as <code>vector</code> parameters.</li>
     <li><strong>Docker:</strong> the <code>pgvector/pgvector:pg16</code> image with a named volume, so data survives container restarts.</li>
   </ul>
-  <div class="callout caveat"><strong>No vector or text index yet</strong>The schema defines no HNSW/IVFFlat index on <code>embedding</code> and no GIN index on <code>to_tsvector(text)</code>. Every dense query is an exact sequential scan and every sparse query rebuilds tsvectors on the fly. At about 92k rows that is acceptable, and exact search has a side benefit: the tier filter can't interact badly with approximate-search recall. An ANN index is the first change to make if the corpus grows.</div>
+  <div class="callout caveat"><strong>Two exact indexes, no vector index</strong>A btree on <code>person_id</code> makes the person filter an index lookup (35&nbsp;ms to 0.1&nbsp;ms per query), and a GIN index on <code>to_tsvector('english', text)</code> lets sparse search find matching chunks without re-tokenizing the whole table (unscoped: 400&nbsp;ms to 250&nbsp;ms; <code>ts_rank</code> still scores each match). Neither changes results. There is deliberately no HNSW/IVFFlat index on <code>embedding</code>: approximate search could return slightly different neighbours from run to run, which would undo the reproducibility the tiebreakers provide, and exact search keeps the tier filter from interacting with ANN recall. Dense search is therefore still an exact scan, fine at about 92k rows. An ANN index is the first change to make if the corpus grows.</div>
 </div>
 
 <!-- ========================================================= -->
@@ -898,7 +901,7 @@ LIMIT %s</code></pre>
   <li><strong>No single <code>answer(query, user)</code> entry point.</strong> The harness is currently the only orchestrator. The planned FastAPI layer would add one, deriving <code>user_clearance</code> from authenticated identity rather than client input.</li>
   <li><strong><code>sparse_retrieve</code> doesn't close its connection</strong>, unlike <code>naive_dense_retrieve</code> and <code>get_chunk_texts</code>. This is harmless in short benchmark runs, but connections would accumulate in a long-lived server. Each call also opens a new connection, so a connection pool belongs in the FastAPI step.</li>
   <li><strong>Twin scoring is a scoring choice, not a retrieval change.</strong> Headline numbers collapse same-person identical-text twins; the exact-chunk_id numbers are published next to them so the difference is visible.</li>
-  <li><strong>No ANN or GIN indexes</strong> (see <a href="#storage">Storage</a>). Every search is exact, which is fine at about 92k rows.</li>
+  <li><strong>No ANN index</strong> (see <a href="#storage">Storage</a>). Dense search is an exact scan, which is fine at about 92k rows; <code>person_id</code> and full-text search are indexed.</li>
   <li><strong>The prompt has no system instruction.</strong> <code>generate_answer</code> sends one user turn with no instruction like "answer only from the context." Adding one is a cheap improvement to faithfulness and to injection resistance.</li>
   <li><strong>Generation numbers cover a 50-query sample</strong> (naive dense and rerank, two answer models) and predate the tiebreakers. Hybrid and the compressed-context variant have not been run through generation on the full 250 queries.</li>
   <li><strong>Self-judging bias.</strong> Haiku 4.5 judges its own answers (at temperature 0). This keeps the comparison consistent, but it is a known source of bias, and the README says so.</li>
@@ -933,6 +936,7 @@ LIMIT %s</code></pre>
     <tr><td><code>scripts/load_corpus.py</code></td><td>Ingest entry point</td><td><code>main</code></td></tr>
     <tr><td><code>scripts/backfill_person_id.py</code></td><td>One-off person_id backfill</td><td><code>derive_person_id</code></td></tr>
     <tr><td><code>scripts/build_ci_fixture.py</code></td><td>Build the CI corpus fixture</td><td><code>pick_fixture_person_ids</code></td></tr>
+    <tr><td><code>scripts/run_retrieval_benchmark.py</code></td><td>Reproduce every README retrieval table (<code>--exact-id</code> for strict scoring)</td><td><code>run_retrieval_eval</code>, <code>format_table</code></td></tr>
     <tr><td><code>scripts/run_generation_benchmark.py</code></td><td>Seeded 50-query generation benchmark</td><td><code>run_generation_eval</code></td></tr>
     <tr><td><code>scripts/generate_gold_set_candidates.py</code></td><td>Template-based gold-set expansion</td><td><code>generate_from_simple_section</code></td></tr>
     <tr><td><code>scripts/generate_benchmark_charts.py</code></td><td>README charts</td><td>matplotlib</td></tr>
