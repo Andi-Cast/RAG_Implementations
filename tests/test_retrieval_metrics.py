@@ -64,7 +64,6 @@ def test_ndcg_at_k_no_relevance_info():
     assert ndcg_at_k(["c1", "c2"], {}, k=2) == 0.0
 
 
-
 def test_collapse_twins_counts_a_twin_as_the_gold_chunk():
     retrieved = ["other", "twin_of_g"]
     collapsed = collapse_identical_twins(retrieved, twin_to_gold={"twin_of_g": "g"})

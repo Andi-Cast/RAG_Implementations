@@ -133,7 +133,7 @@ Two fixes:
 - **Deterministic ties.** `chunk_id` is now the second sort key in dense, sparse, RRF fusion and reranking, so the same query on the same data always returns the same list (`tests/test_identical_twins.py`, `tests/test_fusion_rrf.py`).
 - **Twin-aware scoring.** `run_retrieval_eval` now counts a retrieved twin of a gold chunk as the gold chunk (`find_identical_twins` + `collapse_identical_twins`). Only the first copy counts, so retrieving five copies can't score five times, and an identical chunk from a *different* patient still counts as wrong. `count_identical_twins=False` gives the strict exact-ID scores.
 
-The tables above use twin-aware scoring. Unscoped numbers don't change under it, because there the top 10 is mostly filled by other patients' copies, which correctly don't count.
+The tables above use twin-aware scoring. Unscoped numbers don't change under it, because there the top 10 is mostly filled by other patients' copies, which correctly don't count. The tiebreaker alone did nudge unscoped hybrid's MRR and nDCG slightly (0.177 → 0.182 and 0.213 → 0.217).
 
 ### Retrieval ladder, unscoped (population-level/research search)
 

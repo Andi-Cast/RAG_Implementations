@@ -34,22 +34,21 @@ def _derive_person_id(chunk_id: str) -> str:
 
 
 def find_identical_twins(gold_chunk_ids: list[str]) -> dict[str, str]:
-    conn = get_connection()
-    rows = conn.execute(
-        """
-        SELECT twin.chunk_id, gold.chunk_id
-        FROM chunks gold
-        JOIN chunks twin
-          ON twin.person_id = gold.person_id
-         AND twin.text = gold.text
-         AND twin.chunk_id <> gold.chunk_id
-        WHERE gold.chunk_id = ANY(%s)
-          AND NOT twin.chunk_id = ANY(%s)
-        ORDER BY gold.chunk_id
-        """,
-        (gold_chunk_ids, gold_chunk_ids),
-    ).fetchall()
-    conn.close()
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT twin.chunk_id, gold.chunk_id
+            FROM chunks gold
+            JOIN chunks twin
+              ON twin.person_id = gold.person_id
+             AND twin.text = gold.text
+             AND twin.chunk_id <> gold.chunk_id
+            WHERE gold.chunk_id = ANY(%s)
+              AND NOT twin.chunk_id = ANY(%s)
+            ORDER BY gold.chunk_id
+            """,
+            (gold_chunk_ids, gold_chunk_ids),
+        ).fetchall()
 
     twin_to_gold: dict[str, str] = {}
     for twin_id, gold_id in rows:
